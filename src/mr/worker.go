@@ -1,11 +1,13 @@
 package mr
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 import "log"
 import "net/rpc"
 import "hash/fnv"
 import "os"
-
 
 // Map functions return a slice of KeyValue.
 type KeyValue struct {
@@ -23,18 +25,41 @@ func ihash(key string) int {
 
 var coordSockName string // socket for coordinator
 
-
 // main/mrworker.go calls this function.
 func Worker(sockname string, mapf func(string, string) []KeyValue,
 	reducef func(string, []string) string) {
 
+	fmt.Println(sockname)
 	coordSockName = sockname
 
 	// Your worker implementation here.
 
 	// uncomment to send the Example RPC to the coordinator.
-	// CallExample()
+	//CallExample()
 
+	for {
+		res, err := RequestTask()
+		if err != nil {
+			return
+		}
+
+		fmt.Printf("Request Task result: %+v\n", res)
+
+		time.Sleep(1 * time.Second)
+	}
+
+}
+
+func RequestTask() (*RequestTaskReply, error) {
+	args := RequestTaskArgs{}
+	reply := RequestTaskReply{}
+
+	ok := call("Coordinator.RequestTask", &args, &reply)
+	if ok == false {
+		return nil, fmt.Errorf("RequestTask call is faled")
+	}
+
+	return &reply, nil
 }
 
 // example function to show how to make an RPC call to the coordinator.
