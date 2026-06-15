@@ -27,6 +27,19 @@ const (
 	TDone
 )
 
+func (s TaskState) String() string {
+	switch s {
+	case TIdle:
+		return "Idle"
+	case TInProgress:
+		return "InProgress"
+	case TDone:
+		return "Done"
+	default:
+		return fmt.Sprintf("TaskState(%d)", int(s))
+	}
+}
+
 type Task struct {
 	inputFile string
 	state     TaskState
@@ -79,8 +92,11 @@ func (c *Coordinator) RequestTask(args *RequestTaskArgs, reply *RequestTaskReply
 		reply.NReduce = c.nReduce
 		reply.InputFile = c.mapTasks[idleIdx].inputFile
 
+		oldState := c.mapTasks[idleIdx].state
 		c.mapTasks[idleIdx].state = TInProgress
 		c.mapTasks[idleIdx].timestamp = time.Now()
+
+		fmt.Printf("map task %d: state %s -> %s\n", idleIdx, oldState, c.mapTasks[idleIdx].state)
 	}
 
 	if c.phase == CReduce {
@@ -92,6 +108,25 @@ func (c *Coordinator) RequestTask(args *RequestTaskArgs, reply *RequestTaskReply
 
 func (c *Coordinator) ReportDone(args *ReportDoneArgs, reply *ReportDoneReply) error {
 	// core logic task status switching
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if args.Index < 0 || args.Index >= len(c.mapTasks) {
+		return fmt.Errorf("bad map task index %d", args.Index)
+	}
+
+	if args.Type == TMap {
+		if c.mapTasks[args.Index].state == TDone {
+			return nil
+		}
+
+		oldState := c.mapTasks[args.Index].state
+		c.mapTasks[args.Index].state = TDone
+		c.mapTasks[args.Index].timestamp = time.Time{}
+
+		fmt.Printf("map task %d: state %s -> %s\n", args.Index, oldState, c.mapTasks[args.Index].state)
+	}
+
 	return nil
 }
 
@@ -124,7 +159,7 @@ func MakeCoordinator(sockname string, files []string, nReduce int) *Coordinator 
 	mapTasks := make([]Task, 0, len(files))
 
 	for idx, f := range files {
-		fmt.Printf("File idx: %d, name: %s; \n", idx, f)
+		fmt.Printf("File idx: %d, name: %s, state: %s \n", idx, f, TIdle)
 		mTask := Task{
 			inputFile: f,
 			state:     TIdle,
