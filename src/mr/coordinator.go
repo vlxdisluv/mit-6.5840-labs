@@ -1,6 +1,7 @@
 package mr
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"sync"
@@ -54,6 +55,8 @@ type Coordinator struct {
 	mapTasks    []Task
 	reduceTasks []Task
 	mu          sync.Mutex
+
+	cancel context.CancelFunc
 }
 
 // Your code here -- RPC handlers for the worker to call.
@@ -148,6 +151,7 @@ func (c *Coordinator) Done() bool {
 	ret := false
 
 	// Your code here.
+	//c.cancel()
 
 	return ret
 }
@@ -186,7 +190,36 @@ func MakeCoordinator(sockname string, files []string, nReduce int) *Coordinator 
 	}
 
 	// init c.reaper for long in-progress task
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancel = cancel
+	go c.reaper(ctx)
 
 	c.server(sockname)
 	return &c
+}
+
+func (c *Coordinator) reaper(ctx context.Context) {
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("Reaper is closed by context reason")
+			return
+		case <-ticker.C:
+			c.mu.Lock()
+			if c.phase == CMap {
+				for i := range c.mapTasks {
+					t := &c.mapTasks[i]
+					if t.state == TInProgress && time.Since(t.timestamp) > c.idleTimeout {
+						t.state = TIdle
+						t.timestamp = time.Time{}
+						log.Printf("reaper: map task %d timed out (>%v), requeued -> TIdle", i, c.idleTimeout)
+					}
+				}
+			}
+
+			c.mu.Unlock()
+		}
+	}
 }
